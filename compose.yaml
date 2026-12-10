@@ -1,0 +1,61 @@
+x-application: &application
+  image: rabbitmq-course-registration:local
+  build: .
+  environment:
+    RABBITMQ_HOST: rabbitmq
+    DATA_DIR: /data
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+  volumes:
+    - app-data:/data
+
+x-subscriber: &subscriber
+  <<: *application
+  restart: on-failure
+  healthcheck:
+    test: ["CMD", "test", "-f", "/tmp/subscriber-ready"]
+    interval: 2s
+    timeout: 2s
+    retries: 10
+
+services:
+  rabbitmq:
+    image: rabbitmq:4-management
+    hostname: rabbitmq
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  email:
+    <<: *subscriber
+    command: ["vn.dangky.EmailSubscriber"]
+
+  tuition:
+    <<: *subscriber
+    command: ["vn.dangky.Tuition"]
+
+  timetable:
+    <<: *subscriber
+    command: ["vn.dangky.Timetable"]
+
+  stats:
+    <<: *subscriber
+    profiles: [stats]
+    command: ["vn.dangky.Stats"]
+
+  publisher:
+    <<: *application
+    profiles: [cli]
+    entrypoint: ["java", "-cp", "/app/classes:/app/lib/*", "vn.dangky.Register"]
+
+volumes:
+  rabbitmq-data:
+  app-data:
