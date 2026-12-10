@@ -1,6 +1,6 @@
 # Đăng ký môn học với RabbitMQ
 
-Bài thực hành Publisher–Subscriber ở trang 9–11 của slide, viết bằng Java 21. Chương trình Đăng ký phát sự kiện vào exchange fanout `registration.events`. Mỗi subscriber có một hàng đợi riêng để nhận bản sao sự kiện. Thông báo gồm `student_id`, `course_id`, `credits` và `message_id` duy nhất.
+Bài thực hành Publisher–Subscriber ở trang 9–11 của slide, viết bằng Java 25. Chương trình Đăng ký phát sự kiện vào exchange fanout `registration.events`. Mỗi subscriber có một hàng đợi riêng để nhận bản sao sự kiện. Thông báo gồm `student_id`, `course_id`, `credits` và `message_id` duy nhất.
 
 | Chương trình | Chức năng |
 | --- | --- |
