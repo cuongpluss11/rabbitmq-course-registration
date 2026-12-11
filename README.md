@@ -1,153 +1,50 @@
-# Đăng ký môn học với RabbitMQ
+# Báo cáo thực hành Publisher-Subscriber với RabbitMQ
 
-Bài thực hành Publisher–Subscriber ở trang 9–11 của slide, viết bằng Java 21. Chương trình Đăng ký phát sự kiện vào exchange fanout `registration.events`. Mỗi subscriber có một hàng đợi riêng để nhận bản sao sự kiện. Thông báo gồm `student_id`, `course_id`, `credits` và `message_id` duy nhất.
+Bài thực hành môn Kiến trúc phần mềm về thông báo đăng ký môn học. Chương trình viết bằng Java 25, dùng thư viện `amqp-client` để kết nối với RabbitMQ. Khi sinh viên đăng ký môn, chương trình Đăng ký phát một thông báo JSON lên exchange `registration.events` kiểu `fanout`. Thông báo có bốn trường `student_id`, `course_id`, `credits` và `message_id`.
 
-| Chương trình | Chức năng |
-| --- | --- |
-| Đăng ký | Phát sự kiện đăng ký môn mới hoặc gửi lại sự kiện cũ với cùng `message_id`. |
-| Email | In thông báo giả lập đã gửi email cho sinh viên. |
-| Học phí | Cộng số tín chỉ × 500.000 đồng vào tổng của sinh viên. |
-| Thời khóa biểu | Thêm môn và in danh sách môn của sinh viên. |
+| Chương trình | Lớp Java | Chức năng |
+| --- | --- | --- |
+| Đăng ký | `Register` | Phát thông báo đăng ký hoặc gửi lại thông báo cũ với cùng `message_id`. |
+| Email | `EmailSubscriber` | In thông báo giả lập gửi email từ hàng đợi `registration.email`. |
+| Học phí | `Tuition` | Đọc `registration.tuition`, tính 500.000 đồng mỗi tín chỉ và in tổng học phí của sinh viên. |
+| Thời khóa biểu | `Timetable` | Đọc `registration.timetable`, thêm môn và in danh sách môn đã đăng ký. |
 
-## Khởi động
+## Kết quả thực nghiệm
 
-Mở Docker Desktop, rồi chạy trong PowerShell tại thư mục repo. Docker dùng Maven để biên dịch mã Java trong `src/main/java/`. Câu 2 dùng Docker Compose 2.24.4 trở lên.
+### Câu 1. Cả ba chương trình có nhận được thông báo khi đăng ký một môn?
 
-```powershell
-docker compose up -d --build --wait rabbitmq email tuition timetable
-docker compose exec rabbitmq rabbitmqctl list_queues name consumers
-```
+Có. Khi `SV101` đăng ký `CS101` (3 tín chỉ), Email ghi nhận đã gửi thông báo, Thời khóa biểu thêm `CS101` và Học phí cộng 1.500.000 đồng. Cả ba dòng log có cùng `message_id` vì exchange `fanout` chuyển một bản sao của sự kiện vào mỗi hàng đợi đã gắn với nó.
 
-Chờ đến khi thấy `registration.email`, `registration.tuition` và `registration.timetable` đều có một consumer. RabbitMQ Management dùng tài khoản thực hành `guest` / `guest`. [Mở RabbitMQ Management](http://localhost:15672/#/queues)
+![Câu 1. Ba dịch vụ nhận cùng một message_id của lần đăng ký CS101](minh_chung/cau-1-ba-subscriber.png)
 
-## Câu hỏi và ảnh minh chứng
+### Câu 2. Điều gì xảy ra khi ba chương trình đọc chung một hàng đợi?
 
-Tự chạy từng thí nghiệm và dùng `Win + Shift + S` để chụp kết quả. Lưu ảnh theo tên ở mỗi câu trong thư mục `docs/evidence/`, rồi mở dòng Markdown chèn ảnh bằng cách bỏ `<!--` và `-->`. Nếu chạy lại, đổi mã sinh viên để dễ nhận ra kết quả mới.
+Ba consumer cạnh tranh để lấy tin từ `registration.shared`. Exchange đưa một bản sao của mỗi thông báo vào hàng đợi chung. Trong lần chạy này, Email xử lý `CS201`, Học phí xử lý `CS202` và Thời khóa biểu xử lý `CS203`. Việc dịch vụ nào nhận môn nào phụ thuộc vào consumer có thể nhận tin tại thời điểm RabbitMQ phân phối.
 
-```powershell
-New-Item -ItemType Directory -Path docs/evidence -Force | Out-Null
-```
+![Câu 2. Hàng đợi chung có ba consumer và mỗi thông báo chỉ được một dịch vụ xử lý trong lần chạy](minh_chung/cau-2-hang-doi-chung.png)
 
-### Câu 1. Đăng ký 1 môn: Email, Học phí, Thời khóa biểu có đều nhận được thông báo không?
+### Câu 3. Học phí có nhận đủ năm thông báo sau khi bật lại? Xử lý thế nào nếu mất tin?
 
-**Trả lời.** Có. Exchange fanout chuyển một bản sao đến từng hàng đợi đã gắn với exchange lúc phát tin. Ba chương trình nhận cùng một `message_id` qua ba hàng đợi riêng.
+Có. Khi Học phí dừng, `registration.tuition` vẫn gắn với exchange và giữ 5 tin chờ với 0 consumer. Sau khi bật lại, Học phí xử lý đủ `CS301` đến `CS305` của `SV103`. Hàng đợi còn 0 tin chờ, có 1 consumer và tổng học phí là 7.500.000 đồng. Để giữ tin qua lần khởi động lại broker, chương trình dùng hàng đợi durable, thông báo persistent và volume lưu dữ liệu RabbitMQ. Consumer gửi xác nhận thủ công sau khi xử lý. Nếu mất tin vì chưa có binding khi phát, cần tạo binding rồi gửi lại thông báo đã lưu.
 
-```powershell
-docker compose run --rm publisher register SV001 CS101 3
-docker compose logs --tail 20 email tuition timetable
-```
+![Câu 3a. Khi Học phí dừng, hàng đợi có 5 tin chờ và 0 consumer](minh_chung/cau-3a-hoc-phi-dang-tat.png)
 
-Chụp log của cả ba dịch vụ với cùng `message_id`. Với sinh viên mới, học phí sau khi đăng ký là 1.500.000 đồng. Lưu ảnh thành `docs/evidence/cau-1.png`.
+![Câu 3b. Sau khi bật lại, Học phí xử lý đủ năm môn và hàng đợi còn 0 tin chờ](minh_chung/cau-3b-hoc-phi-nhan-du.png)
 
-<!-- ![Câu 1. Cả ba subscriber xử lý cùng một lần đăng ký](docs/evidence/cau-1.png) -->
+### Câu 4. Thêm Thống kê sĩ số có phải sửa chương trình Đăng ký?
 
-### Câu 2. Nếu cả 3 chương trình cùng đọc một hàng đợi thì chuyện gì xảy ra? Vì sao?
+Chương trình Đăng ký giữ nguyên. Dịch vụ `Stats` tạo hàng đợi `registration.stats` rồi gắn vào exchange `registration.events`. Từ lúc binding có hiệu lực, dịch vụ nhận các thông báo đăng ký mới. Trong lần chạy, `SV104` đăng ký `CS401` và Thống kê in sĩ số của môn là 1 với cùng `message_id` mà Đăng ký vừa phát.
 
-**Trả lời.** Ba chương trình cạnh tranh lấy tin từ một hàng đợi. Trong lần chạy bình thường, mỗi thông báo được giao cho một consumer để xử lý. Exchange chỉ đưa một bản sao vào hàng đợi chung.
+![Câu 4. Thống kê ghi nhận sĩ số CS401 là 1 khi SV104 đăng ký](minh_chung/cau-4-thong-ke-si-so.png)
 
-Chạy một Docker Compose project riêng cho thí nghiệm này. Giữ biến `$shared` trong cùng cửa sổ PowerShell.
+### Câu 5. Gửi lại cùng một thông báo có làm học phí tăng hai lần? Xử lý thế nào?
 
-```powershell
-$shared = @('-p', 'dangky-shared', '-f', 'compose.yaml', '-f', 'compose.shared.yaml')
-docker compose @shared up -d --build --wait rabbitmq email tuition timetable
-docker compose @shared exec rabbitmq rabbitmqctl list_queues name consumers
-```
+Học phí của `SV105` vẫn là 1.500.000 đồng. Lần nhận đầu ghi khoản thu cho `CS501`. Lần gửi lại giữ nguyên `message_id` và log báo `Bỏ qua thông báo trùng`. Nếu cộng tiền theo mỗi lần nhận, một lần gửi lại sẽ tạo thêm khoản thu. Lớp `Tuition` dùng `message_id` làm khóa chính của bảng `charges` trong SQLite, bỏ qua bản ghi trùng và tính tổng từ các khoản đã lưu. Consumer chỉ xác nhận thông báo với RabbitMQ sau khi giao dịch hoàn tất.
 
-Chờ `registration.shared` có ba consumer, rồi chạy tiếp.
-
-```powershell
-docker compose @shared run --rm publisher register SV002 CS201 2
-docker compose @shared run --rm publisher register SV002 CS202 2
-docker compose @shared run --rm publisher register SV002 CS203 2
-docker compose @shared logs --tail 30 email tuition timetable
-docker compose @shared exec rabbitmq rabbitmqctl list_queues name consumers
-```
-
-Chụp dòng báo hàng đợi chung có ba consumer và log cho thấy mỗi mã môn của thí nghiệm chỉ xuất hiện ở một dịch vụ xử lý. Nếu cần xem số consumer trên giao diện, RabbitMQ Management của project này dùng cổng `15673`. Lưu ảnh thành `docs/evidence/cau-2.png`. [Mở RabbitMQ Management của thí nghiệm](http://localhost:15673/#/queues)
-
-<!-- ![Câu 2. Ba consumer chia sẻ một hàng đợi](docs/evidence/cau-2.png) -->
-
-Sau khi chụp, dừng project riêng bằng `docker compose @shared down`.
-
-### Câu 3. Tắt Học phí, đăng ký 5 môn rồi bật lại: Học phí có nhận đủ 5 không? Nếu mất thì sửa thế nào?
-
-**Trả lời.** Có, khi hàng đợi Học phí đã được tạo và gắn vào exchange trước lúc phát tin. RabbitMQ giữ thông báo trong hàng đợi khi Học phí dừng. Để giữ tin qua lần khởi động lại broker, dùng hàng đợi durable, thông báo persistent và lưu dữ liệu broker trên volume. Consumer xác nhận thủ công sau khi xử lý. Nếu hàng đợi chưa được gắn lúc phát tin, hãy tạo binding rồi gửi lại thông báo đã lưu.
-
-Ở project chính, xác nhận `registration.tuition` đã có một consumer và `messages_ready` bằng 0 trước khi dừng Học phí.
-
-```powershell
-docker compose exec rabbitmq rabbitmqctl list_queues name messages_ready consumers
-```
-
-```powershell
-docker compose stop tuition
-1..5 | ForEach-Object {
-    docker compose run --rm publisher register SV003 ("CS30{0}" -f $_) 3
-}
-docker compose exec rabbitmq rabbitmqctl list_queues name messages_ready consumers
-```
-
-Chụp màn hình hàng đợi `registration.tuition` với `5` tin chờ và `0` consumer. Cũng có thể chụp cột **Ready** và số **Consumers** trên RabbitMQ Management. Lưu ảnh thành `docs/evidence/cau-3-cho.png`.
-
-```powershell
-docker compose start tuition
-docker compose logs --tail 30 tuition
-docker compose exec rabbitmq rabbitmqctl list_queues name messages_ready consumers
-```
-
-Nếu Học phí còn đang xử lý, chạy lại lệnh xem log và hàng đợi. Chụp khi log có đủ `CS301` đến `CS305` và hàng đợi về `0` tin chờ. Với sinh viên mới, tổng học phí của 15 tín chỉ là 7.500.000 đồng. Lưu ảnh thành `docs/evidence/cau-3-nhan.png`.
-
-<!-- ![Câu 3. Hàng đợi Học phí giữ năm thông báo khi consumer dừng](docs/evidence/cau-3-cho.png) -->
-<!-- ![Câu 3. Học phí xử lý đủ năm môn sau khi bật lại](docs/evidence/cau-3-nhan.png) -->
-
-### Câu 4. Muốn thêm chương trình Thống kê sĩ số từng môn, có phải sửa chương trình Đăng ký không?
-
-**Trả lời.** Không. Thống kê tạo hàng đợi riêng và gắn vào exchange hiện có. Chương trình Đăng ký tiếp tục phát cùng kiểu thông báo. Hàng đợi Thống kê nhận các sự kiện phát từ lúc binding được tạo.
-
-```powershell
-docker compose --profile stats up -d --wait stats
-docker compose exec rabbitmq rabbitmqctl list_queues name consumers
-```
-
-Chờ `registration.stats` có một consumer, rồi đăng ký một môn.
-
-```powershell
-docker compose run --rm publisher register SV004 CS401 3
-docker compose --profile stats logs --tail 20 stats
-```
-
-Chụp lệnh đăng ký được dùng như trước và log Thống kê ghi nhận sĩ số của `CS401`. Lưu ảnh thành `docs/evidence/cau-4.png`.
-
-<!-- ![Câu 4. Subscriber Thống kê nhận thông báo từ publisher hiện có](docs/evidence/cau-4.png) -->
-
-### Câu 5. Một thông báo bị gửi 2 lần: học phí có bị cộng 2 lần không? Sửa thế nào?
-
-**Trả lời.** Nếu cộng tiền mỗi lần nhận tin thì có. Trong bài này, Học phí lưu `message_id` đã xử lý trong cùng giao dịch SQLite với cập nhật học phí, rồi mới xác nhận tin. Khi nhận lại cùng ID, tổng học phí giữ nguyên.
-
-```powershell
-docker compose run --rm publisher register SV005 CS501 3
-$messageId = Read-Host 'Nhap message_id vua in o lenh register'
-docker compose run --rm publisher resend $messageId
-docker compose logs --tail 30 tuition
-```
-
-Chụp log có hai lần nhận cùng `message_id`, một dòng cộng tiền và một dòng `Bỏ qua thông báo trùng`. Với sinh viên mới, tổng học phí giữ ở 1.500.000 đồng. Lưu ảnh thành `docs/evidence/cau-5.png`.
-
-<!-- ![Câu 5. Gửi lại cùng message ID và học phí giữ nguyên](docs/evidence/cau-5.png) -->
-
-## Cập nhật bài nộp trên GitHub
-
-Sau khi đặt ảnh vào `docs/evidence/` và mở các dòng chèn ảnh ở trên, chạy các lệnh sau từ repo đã kết nối GitHub.
-
-```powershell
-git add README.md docs/evidence/
-git commit -m "Add assignment screenshots"
-git push
-```
-
-Mở README trên GitHub để kiểm tra ảnh của cả năm câu hiển thị. Khi đã chụp xong, có thể dừng project chính bằng `docker compose --profile stats down`.
+![Câu 5. Hai lần nhận cùng message_id chỉ tạo một khoản thu, tổng vẫn là 1.500.000 VND](minh_chung/cau-5-bo-qua-thong-bao-trung.png)
 
 ## Tài liệu tham khảo
 
+- Trần Mạnh Cường, *Bonus: Publisher-Subscriber*, slide môn Kiến trúc phần mềm, trang 8 đến 11.
 - [RabbitMQ Publish/Subscribe với Java](https://www.rabbitmq.com/tutorials/tutorial-three-java)
 - [RabbitMQ Work Queues với Java](https://www.rabbitmq.com/tutorials/tutorial-two-java)
