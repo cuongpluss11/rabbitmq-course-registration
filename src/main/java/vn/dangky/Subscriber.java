@@ -52,20 +52,7 @@ final class Subscriber {
             }
             db.setAutoCommit(false);
 
-            Common.declareExchange(channel);
-            channel.queueDeclare(queue, true, false, false, null);
-            channel.queueBind(queue, Common.EXCHANGE, "");
-            channel.basicQos(1);
-            channel.addShutdownListener(cause -> {
-                if (!cause.isInitiatedByApplication()) {
-                    events.add(new SubscriptionEvent(null, cause));
-                }
-            });
-            channel.basicConsume(queue, false,
-                    (tag, delivery) -> events.add(new SubscriptionEvent(delivery, null)),
-                    tag -> events.add(new SubscriptionEvent(null, new IOException(
-                            "RabbitMQ đã hủy consumer trên " + queue))));
-
+            subscribe(channel, queue, events);
             System.out.println("Đang nghe " + queue);
             Files.createFile(ready);
             while (true) {
@@ -90,6 +77,23 @@ final class Subscriber {
                 }
             }
         }
+    }
+
+    private static void subscribe(Channel channel, String queue,
+                                  BlockingQueue<SubscriptionEvent> events) throws IOException {
+        Common.declareExchange(channel);
+        channel.queueDeclare(queue, true, false, false, null);
+        channel.queueBind(queue, Common.EXCHANGE, "");
+        channel.basicQos(1);
+        channel.addShutdownListener(cause -> {
+            if (!cause.isInitiatedByApplication()) {
+                events.add(new SubscriptionEvent(null, cause));
+            }
+        });
+        channel.basicConsume(queue, false,
+                (tag, delivery) -> events.add(new SubscriptionEvent(delivery, null)),
+                tag -> events.add(new SubscriptionEvent(null, new IOException(
+                        "RabbitMQ đã hủy consumer trên " + queue))));
     }
 
     private static void handleDelivery(Channel channel, java.sql.Connection db,

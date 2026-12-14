@@ -8,7 +8,7 @@ import java.util.Locale;
 
 public final class Tuition {
     private static final long RATE_PER_CREDIT = 500_000L;
-    private static final String SCHEMA = """
+    static final String SCHEMA = """
             CREATE TABLE IF NOT EXISTS charges (
                 message_id TEXT PRIMARY KEY,
                 student_id TEXT NOT NULL,
@@ -20,7 +20,7 @@ public final class Tuition {
         Subscriber.run("tuition", SCHEMA, Tuition::charge);
     }
 
-    private static String charge(Connection db, Registration event) throws SQLException {
+    static String charge(Connection db, Registration event) throws SQLException {
         long amount = event.credits() * RATE_PER_CREDIT;
         int inserted;
         try (PreparedStatement insert = db.prepareStatement("""

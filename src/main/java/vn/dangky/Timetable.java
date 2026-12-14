@@ -7,7 +7,7 @@ import java.sql.SQLException;
 import java.util.StringJoiner;
 
 public final class Timetable {
-    private static final String SCHEMA = """
+    static final String SCHEMA = """
             CREATE TABLE IF NOT EXISTS timetable (
                 student_id TEXT NOT NULL,
                 course_id TEXT NOT NULL,
@@ -19,7 +19,7 @@ public final class Timetable {
         Subscriber.run("timetable", SCHEMA, Timetable::addCourse);
     }
 
-    private static String addCourse(Connection db, Registration event) throws SQLException {
+    static String addCourse(Connection db, Registration event) throws SQLException {
         try (PreparedStatement insert = db.prepareStatement("""
                 INSERT INTO timetable (student_id, course_id) VALUES (?, ?)
                 ON CONFLICT (student_id, course_id) DO NOTHING

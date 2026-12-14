@@ -64,12 +64,7 @@ public final class Register {
     }
 
     private static Registration saveRegistration(Connection db, String[] args) throws SQLException {
-        int credits;
-        try {
-            credits = Integer.parseInt(args[3].strip());
-        } catch (NumberFormatException error) {
-            throw new IllegalArgumentException("Số tín chỉ phải là số nguyên dương.", error);
-        }
+        int credits = Registration.parseCredits(args[3]);
         String id = UUID.randomUUID().toString().replace("-", "");
         var event = new Registration(id, args[1].strip(), args[2].strip(), credits);
         try (var insert = db.prepareStatement("INSERT INTO history (message_id, body) VALUES (?, ?)")) {

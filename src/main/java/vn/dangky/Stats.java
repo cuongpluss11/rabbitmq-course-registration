@@ -6,7 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 
 public final class Stats {
-    private static final String SCHEMA = """
+    static final String SCHEMA = """
             CREATE TABLE IF NOT EXISTS enrollments (
                 course_id TEXT NOT NULL,
                 student_id TEXT NOT NULL,
@@ -18,7 +18,7 @@ public final class Stats {
         Subscriber.run("stats", SCHEMA, Stats::countStudents);
     }
 
-    private static String countStudents(Connection db, Registration event) throws SQLException {
+    static String countStudents(Connection db, Registration event) throws SQLException {
         try (PreparedStatement insert = db.prepareStatement("""
                 INSERT INTO enrollments (course_id, student_id) VALUES (?, ?)
                 ON CONFLICT (course_id, student_id) DO NOTHING
